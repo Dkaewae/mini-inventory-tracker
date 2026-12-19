@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Inventory Tracker</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { max-width: 1050px; margin: 1.5rem auto; padding: 0 1rem; color: #1f2937; background: #f9fafb; }
+    h1 { margin: 0 0 0.25rem; }
+    h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
+    .subtitle { color: #6b7280; margin: 0 0 1.25rem; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 1.25rem; margin-bottom: 1.25rem; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; align-items: end; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem; }
+    input, select { width: 100%; padding: 0.5rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
+    button { padding: 0.5rem 0.85rem; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.88rem; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-secondary { background: #e5e7eb; color: #111827; }
+    .btn-warning { background: #f59e0b; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-small { padding: 0.3rem 0.55rem; font-size: 0.78rem; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .filters { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .filters input { width: 220px; }
+    .filters select { width: 160px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid #e5e7eb; font-size: 0.9rem; }
+    th { background: #f3f4f6; font-weight: 600; }
+    .badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
+    .in-stock { background: #dcfce7; color: #166534; }
+    .low-stock { background: #fef3c7; color: #92400e; }
+    .out-of-stock { background: #fee2e2; color: #991b1b; }
+    .error { color: #b91c1c; background: #fee2e2; padding: 0.55rem 0.75rem; border-radius: 6px; margin-bottom: 0.75rem; display: none; }
+    .actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; }
+    .modal { background: #fff; border-radius: 8px; padding: 1.25rem; width: 100%; max-width: 400px; }
+    .modal form { grid-template-columns: 1fr; }
+  </style>
+</head>
+<body>
+  <h1>Mini Inventory Tracker</h1>
+  <p class="subtitle">Manage items, release stock, track movements, and export Excel/PDF reports.</p>
+
+  <div class="card">
+    <h2 id="formTitle">Add Inventory Item</h2>
+    <div id="errorBox" class="error"></div>
+    <form id="itemForm">
+      <input type="hidden" id="itemId" />
+      <div>
+        <label for="name">Item Name *</label>
+        <input id="name" type="text" required placeholder="e.g. Ethernet Cable" />
+      </div>
+      <div>
+        <label for="category">Category *</label>
+        <input id="category" type="text" required placeholder="e.g. Networking" />
+      </div>
+      <div>
+        <label for="quantity">Quantity *</label>
+        <input id="quantity" type="number" min="0" step="1" required value="0" />
+      </div>
+      <div>
+        <label for="status">Status *</label>
+        <select id="status" required>
+          <option value="In Stock">In Stock</option>
+          <option value="Low Stock">Low Stock</option>
+          <option value="Out of Stock">Out of Stock</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:0.5rem;">
+        <button type="submit" class="btn-primary" id="submitBtn">Add Item</button>
+        <button type="button" class="btn-secondary" id="cancelBtn" style="display:none;">Cancel</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <div class="filters">
+        <input id="searchInput" type="text" placeholder="Search by item name..." />
+        <select id="statusFilter">
+          <option value="">All Statuses</option>
+          <option value="In Stock">In Stock</option>
+          <option value="Low Stock">Low Stock</option>
+          <option value="Out of Stock">Out of Stock</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:0.5rem;">
+        <a href="/api/export/excel"><button type="button" class="btn-secondary">Export Excel (.xlsx)</button></a>
+        <a href="/api/export/pdf"><button type="button" class="btn-secondary">Export PDF (.pdf)</button></a>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Category</th>
+          <th>Quantity</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="itemsBody"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Recent Stock Movements</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Item</th>
+          <th>Action</th>
+          <th>Change</th>
+          <th>New Qty</th>
+          <th>Note</th>
+        </tr>
+      </thead>
+      <tbody id="txnsBody"></tbody>
+    </table>
+  </div>
+
+  <div class="modal-backdrop" id="stockModal">
+    <div class="modal">
+      <h2 id="modalTitle">Adjust Stock</h2>
+      <div id="modalError" class="error"></div>
+      <form id="stockForm">
+        <input type="hidden" id="stockItemId" />
+        <div>
+          <label for="stockAction">Action</label>
+          <select id="stockAction">
+            <option value="RELEASE">Release Items (-)</option>
+            <option value="RESTOCK">Restock Items (+)</option>
+            <option value="SET">Set Exact Stock Count (=)</option>
+          </select>
+        </div>
+        <div>
+          <label for="stockAmount">Quantity</label>
+          <input id="stockAmount" type="number" min="0" step="1" required value="1" />
+        </div>
+        <div>
+          <label for="stockNote">Note (Optional)</label>
+          <input id="stockNote" type="text" placeholder="e.g. Issued to IT Dept" />
+        </div>
+        <div style="display:flex; gap:0.5rem; justify-content:flex-end;">
+          <button type="button" class="btn-secondary" onclick="closeStockModal()">Cancel</button>
+          <button type="submit" class="btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const errorBox = document.getElementById("errorBox");
+    const form = document.getElementById("itemForm");
+    const formTitle = document.getElementById("formTitle");
+    const submitBtn = document.getElementById("submitBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
+    const itemsBody = document.getElementById("itemsBody");
+    const txnsBody = document.getElementById("txnsBody");
+    const searchInput = document.getElementById("searchInput");
+    const statusFilter = document.getElementById("statusFilter");
+    const stockModal = document.getElementById("stockModal");
+    const modalError = document.getElementById("modalError");
+
+    function showError(el, msg) {
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    function clearError(el) {
+      el.textContent = "";
+      el.style.display = "none";
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function badgeClass(status) {
+      if (status === "In Stock") return "in-stock";
+      if (status === "Low Stock") return "low-stock";
+      return "out-of-stock";
+    }
+
+    async function loadItems() {
+      const params = new URLSearchParams();
+      if (searchInput.value.trim()) params.set("search", searchInput.value.trim());
+      if (statusFilter.value) params.set("status", statusFilter.value);
+
+      const res = await fetch(`/api/items?${params.toString()}`);
+      const items = await res.json();
+
+      if (!items.length) {
+        itemsBody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#6b7280;">No inventory items found.</td></tr>`;
+        return;
+      }
+
+      itemsBody.innerHTML = items.map(item => `
+        <tr>
+          <td>${escapeHtml(item.name)}</td>
+          <td>${escapeHtml(item.category)}</td>
+          <td>${item.quantity}</td>
+          <td><span class="badge ${badgeClass(item.status)}">${escapeHtml(item.status)}</span></td>
+          <td>
+            <div class="actions">
+              <button class="btn-warning btn-small" onclick='openStockModal(${JSON.stringify(item)})'>Release / Count</button>
+              <button class="btn-secondary btn-small" onclick='editItem(${JSON.stringify(item)})'>Edit</button>
+              <button class="btn-danger btn-small" onclick="deleteItem(${item.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadTransactions() {
+      const res = await fetch("/api/transactions");
+      const txns = await res.json();
+
+      if (!txns.length) {
+        txnsBody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#6b7280;">No movements recorded yet.</td></tr>`;
+        return;
+      }
+
+      txnsBody.innerHTML = txns.map(t => `
+        <tr>
+          <td>${escapeHtml(t.created_at)}</td>
+          <td>${escapeHtml(t.item_name)}</td>
+          <td>${escapeHtml(t.action)}</td>
+          <td>${t.quantity_change > 0 ? "+" + t.quantity_change : t.quantity_change}</td>
+          <td>${t.new_quantity}</td>
+          <td>${escapeHtml(t.note || "-")}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadItems(), loadTransactions()]);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearError(errorBox);
+
+      const id = document.getElementById("itemId").value;
+      const payload = {
+        name: document.getElementById("name").value,
+        category: document.getElementById("category").value,
+        quantity: Number(document.getElementById("quantity").value),
+        status: document.getElementById("status").value,
+      };
+
+      const res = await fetch(id ? `/api/items/${id}` : "/api/items", {
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        showError(errorBox, data.error || "Something went wrong.");
+        return;
+      }
+
+      resetForm();
+      refreshAll();
+    });
+
+    function editItem(item) {
+      document.getElementById("itemId").value = item.id;
+      document.getElementById("name").value = item.name;
+      document.getElementById("category").value = item.category;
+      document.getElementById("quantity").value = item.quantity;
+      document.getElementById("status").value = item.status;
+      formTitle.textContent = "Edit Inventory Item";
+      submitBtn.textContent = "Update Item";
+      cancelBtn.style.display = "inline-block";
+    }
+
+    function resetForm() {
+      form.reset();
+      document.getElementById("itemId").value = "";
+      formTitle.textContent = "Add Inventory Item";
+      submitBtn.textContent = "Add Item";
+      cancelBtn.style.display = "none";
+    }
+
+    cancelBtn.addEventListener("click", resetForm);
+
+    function openStockModal(item) {
+      clearError(modalError);
+      document.getElementById("stockItemId").value = item.id;
+      document.getElementById("modalTitle").textContent = `Stock Adjustment: ${item.name} (Current: ${item.quantity})`;
+      document.getElementById("stockAction").value = "RELEASE";
+      document.getElementById("stockAmount").value = 1;
+      document.getElementById("stockNote").value = "";
+      stockModal.style.display = "flex";
+    }
+
+    function closeStockModal() {
+      stockModal.style.display = "none";
+    }
+
+    document.getElementById("stockForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearError(modalError);
+
+      const id = document.getElementById("stockItemId").value;
+      const payload = {
+        action: document.getElementById("stockAction").value,
+        amount: Number(document.getElementById("stockAmount").value),
+        note: document.getElementById("stockNote").value,
+      };
+
+      const res = await fetch(`/api/items/${id}/stock`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        showError(modalError, data.error || "Could not update stock.");
+        return;
+      }
+
+      closeStockModal();
+      refreshAll();
+    });
+
+    async function deleteItem(id) {
+      if (!confirm("Delete this item?")) return;
+      clearError(errorBox);
+      const res = await fetch(`/api/items/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json();
+        showError(errorBox, data.error || "Could not delete item.");
+        return;
+      }
+      refreshAll();
+    }
+
+    searchInput.addEventListener("input", loadItems);
+    statusFilter.addEventListener("change", loadItems);
+
+    refreshAll();
+  </script>
+</body>
+</html>
